@@ -90,6 +90,7 @@ func seedFleet(t *testing.T) *gorm.DB {
 func panelApp() *fiber.App {
 	app := fiber.New()
 	app.Post("/admin/v2ray/bulk-active", V2RayBulkActive)
+	app.Post("/admin/v2ray/bulk-delete", V2RayBulkDelete)
 	app.Post("/admin/v2ray/replace-address", V2RayReplaceAddress)
 	app.Post("/admin/v2ray/:id/active", V2RaySetActive)
 	return app
@@ -145,6 +146,32 @@ func TestBulkActiveHidesEveryConfigOnOneServer(t *testing.T) {
 	db.Model(&models.V2RayNode{}).Where("address <> ? AND is_active = ?", "5.161.158.200", true).Count(&others)
 	if want := int64(592 + 98 + 89); others != want {
 		t.Fatalf("collateral damage: %d other configs active, want %d", others, want)
+	}
+}
+
+func TestBulkDeleteRemovesEveryConfigOnOneServer(t *testing.T) {
+	db := seedFleet(t)
+	app := panelApp()
+
+	var out struct {
+		Deleted int `json:"deleted"`
+	}
+	if code := postForm(t, app, "/admin/v2ray/bulk-delete",
+		map[string]any{"address": "5.161.158.200"}, &out); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	if want := 198 + 189; out.Deleted != want {
+		t.Fatalf("deleted %d, want %d", out.Deleted, want)
+	}
+	var left int64
+	db.Model(&models.V2RayNode{}).Where("address = ?", "5.161.158.200").Count(&left)
+	if left != 0 {
+		t.Fatalf("%d configs left on the address", left)
+	}
+	var others int64
+	db.Model(&models.V2RayNode{}).Where("address <> ?", "5.161.158.200").Count(&others)
+	if others == 0 {
+		t.Fatal("collateral damage: other addresses were deleted too")
 	}
 }
 

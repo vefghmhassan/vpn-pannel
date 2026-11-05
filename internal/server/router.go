@@ -82,6 +82,7 @@ func RegisterRoutes(app *fiber.App) {
 	// splash query filters on, but nothing could turn it off until now.
 	admin.Post("/v2ray/:id/active", handlers.V2RaySetActive)
 	admin.Post("/v2ray/bulk-active", handlers.V2RayBulkActive)
+	admin.Post("/v2ray/bulk-delete", handlers.V2RayBulkDelete)
 	// Move every config off one address and onto another, rewriting RawLink so
 	// clients actually follow.
 	admin.Post("/v2ray/replace-address", handlers.V2RayReplaceAddress)

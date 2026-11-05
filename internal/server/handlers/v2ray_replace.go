@@ -72,6 +72,32 @@ func V2RayBulkActive(c *fiber.Ctx) error {
 	return c.Redirect(v2rayReturnTo(c))
 }
 
+// V2RayBulkDelete removes every config on one address: a server that is gone
+// for good (its provider account was deleted) should not linger as inactive
+// rows either.
+func V2RayBulkDelete(c *fiber.Ctx) error {
+	var in struct {
+		Address string `form:"address" json:"address"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return fiber.ErrBadRequest
+	}
+	address := strings.TrimSpace(in.Address)
+	if address == "" {
+		return fiber.NewError(fiber.StatusBadRequest, "address required")
+	}
+
+	res := database.DB.Where("address = ?", address).Delete(&models.V2RayNode{})
+	if res.Error != nil {
+		return fiber.ErrInternalServerError
+	}
+
+	if wantsJSON(c) {
+		return c.JSON(fiber.Map{"address": address, "deleted": res.RowsAffected})
+	}
+	return c.Redirect(v2rayReturnTo(c))
+}
+
 // replaceResult reports what a replacement did, per node.
 type replaceResult struct {
 	Updated int      `json:"updated"`
