@@ -108,7 +108,7 @@ func SetupSharedDB(t *testing.T) *gorm.DB {
 // middleware.AuthRequired via the Authorization header) for the given user/role.
 func AdminToken(t *testing.T, userID uint, role string) string {
 	t.Helper()
-	token, err := services.GenerateUserToken(userID, role, "", 12*time.Hour)
+	token, err := services.GenerateUserToken(&models.User{ID: userID, Role: role}, "", 12*time.Hour)
 	if err != nil {
 		t.Fatalf("failed to mint admin token: %v", err)
 	}
@@ -118,7 +118,7 @@ func AdminToken(t *testing.T, userID uint, role string) string {
 // MobileToken mints a valid mobile-API JWT (as accepted by handlers.ApiAuth).
 func MobileToken(t *testing.T, userID uint, deviceID string) string {
 	t.Helper()
-	token, err := services.GenerateUserToken(userID, models.RoleUser, deviceID, 30*24*time.Hour)
+	token, err := services.GenerateUserToken(&models.User{ID: userID, Role: models.RoleUser}, deviceID, 30*24*time.Hour)
 	if err != nil {
 		t.Fatalf("failed to mint mobile token: %v", err)
 	}

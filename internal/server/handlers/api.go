@@ -34,13 +34,14 @@ func ApiAuth(c *fiber.Ctx) error {
 		return fiber.ErrUnauthorized
 	}
 	var user models.User
-	if err := database.DB.First(&user, claims.UserID).Error; err != nil || !user.IsActive {
+	if err := database.DB.First(&user, claims.UserID).Error; err != nil ||
+		!user.IsActive || user.CredentialsVersion != claims.CredentialsVersion {
 		return fiber.ErrUnauthorized
 	}
 	// update last seen
 	now := time.Now()
 	user.LastSeenAt = &now
-	_ = database.DB.Save(&user).Error
+	_ = database.DB.Model(&user).Update("last_seen_at", now).Error
 	c.Locals("user", &user)
 	c.Locals("claims", claims)
 	return c.Next()
@@ -66,7 +67,7 @@ func ApiLogin(c *fiber.Ctx) error {
 	}
 	now := time.Now()
 	user.LastSeenAt = &now
-	_ = database.DB.Save(&user).Error
+	_ = database.DB.Model(&user).Update("last_seen_at", now).Error
 	// upsert mobile device
 	var device models.MobileDevice
 	if err := database.DB.Where("user_id = ? AND device_id = ?", user.ID, in.DeviceID).First(&device).Error; err != nil {
@@ -78,7 +79,7 @@ func ApiLogin(c *fiber.Ctx) error {
 		device.LastSeenAt = &now
 		_ = database.DB.Save(&device).Error
 	}
-	token, err := services.GenerateUserToken(user.ID, user.Role, in.DeviceID, 30*24*time.Hour)
+	token, err := services.GenerateUserToken(&user, in.DeviceID, 30*24*time.Hour)
 	if err != nil {
 		return fiber.ErrInternalServerError
 	}
@@ -127,7 +128,7 @@ func ApiNoLogin(c *fiber.Ctx) error {
 		_ = database.DB.Save(&device).Error
 	}
 
-	token, err := services.GenerateUserToken(user.ID, user.Role, in.DeviceID, 30*24*time.Hour)
+	token, err := services.GenerateUserToken(&user, in.DeviceID, 30*24*time.Hour)
 	if err != nil {
 		return fiber.ErrInternalServerError
 	}
@@ -203,7 +204,7 @@ func ApiLastConnection(c *fiber.Ctx) error {
 
 	now := time.Now()
 	user.LastSeenAt = &now
-	if err := database.DB.Save(user).Error; err != nil {
+	if err := database.DB.Model(user).Update("last_seen_at", now).Error; err != nil {
 		return fiber.ErrInternalServerError
 	}
 	database.DB.Create(&models.AppOpenEvent{UserID: user.ID})
@@ -368,7 +369,7 @@ func ApiInviteCode(c *fiber.Ctx) error {
 			return fiber.ErrInternalServerError
 		}
 		user.InviteCode = &code
-		if err := database.DB.Save(user).Error; err != nil {
+		if err := database.DB.Model(user).Update("invite_code", code).Error; err != nil {
 			return fiber.ErrInternalServerError
 		}
 	}
@@ -478,7 +479,7 @@ func ApiInviteRedeem(c *fiber.Ctx) error {
 			}
 		}
 
-		return tx.Save(user).Error
+		return tx.Model(user).Select("referred_by_user_id", "reward_expires_at").Updates(user).Error
 	})
 	if err != nil {
 		return fiber.ErrInternalServerError
@@ -753,13 +754,14 @@ func ApiHeartbeat(c *fiber.Ctx) error {
 	}
 
 	var user models.User
-	if err := database.DB.First(&user, claims.UserID).Error; err != nil || !user.IsActive {
+	if err := database.DB.First(&user, claims.UserID).Error; err != nil ||
+		!user.IsActive || user.CredentialsVersion != claims.CredentialsVersion {
 		return fiber.ErrUnauthorized
 	}
 
 	now := time.Now()
 	user.LastSeenAt = &now
-	_ = database.DB.Save(&user).Error
+	_ = database.DB.Model(&user).Update("last_seen_at", now).Error
 
 	if claims.DeviceID != "" {
 		var device models.MobileDevice
@@ -845,6 +847,8 @@ func ApiSettings(c *fiber.Ctx) error {
 	var s models.AppSettings
 	if err := database.DB.First(&s, 1).Error; err != nil {
 		// ensure a default response even if not seeded yet
+		enabled := true
+		supportTitle := models.DefaultSupportTitle
 		s = models.AppSettings{
 			AdsEnabledInSplash:      false,
 			ShowAdsAfterSplash:      false,
@@ -853,6 +857,9 @@ func ApiSettings(c *fiber.Ctx) error {
 			AdsAppOpenEnabled:       false,
 			CurrentVersion:          "1.0.0",
 			ConnectedTimeoutSeconds: 15,
+			SmartSelector:           &enabled,
+			BeforePing:              &enabled,
+			SupportTitle:            &supportTitle,
 			SplashConfCount:         4,
 			ConnectionTimer:         1000,
 			CurrentVersionCode:      4000011,
@@ -862,7 +869,7 @@ func ApiSettings(c *fiber.Ctx) error {
 			ReferralEnabled:         false,
 		}
 	}
-	return c.JSON(fiber.Map{
+	response := fiber.Map{
 		"ads_enabled_in_splash":  s.AdsEnabledInSplash,
 		"show_ads_after_splash":  s.ShowAdsAfterSplash,
 		"show_ads_on_main_page":  s.ShowAdsOnMainPage,
@@ -877,6 +884,9 @@ func ApiSettings(c *fiber.Ctx) error {
 		"updated_app":            s.UpdateEnable,
 		"privacy_url":            s.PrivacyURL,
 		"connected_timeout":      s.ConnectedTimeoutSeconds,
+		"smart_selector":         s.SmartSelector,
+		"before_ping":            s.BeforePing,
+		"support_title":          s.SupportTitle,
 		"splash_conf_count":      s.SplashConfCount,
 		"link_app":               s.LinkApp,
 		"release_notes":          s.ReleaseNotes,
@@ -888,7 +898,12 @@ func ApiSettings(c *fiber.Ctx) error {
 		"ads_config_count":         s.AdsConfigCount,
 		// So the app can hide the invite menu without calling an /invite endpoint.
 		"referral_enabled": s.ReferralEnabled,
-	})
+	}
+	// An omitted URL lets the app use AppConfig.DEFAULT_SUPPORT_URL.
+	if s.SupportURL != "" {
+		response["support_url"] = s.SupportURL
+	}
+	return c.JSON(response)
 }
 
 // ApiCheckUpdate: client sends version_code and abi, server responds with download URL if newer

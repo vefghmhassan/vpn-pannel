@@ -40,7 +40,7 @@ func LoginSubmit(c *fiber.Ctx) error {
 	if f.Remember != "" {
 		ttl = loginSessionRememberTTL
 	}
-	token, err := services.GenerateUserToken(user.ID, user.Role, "", ttl)
+	token, err := services.GenerateUserToken(&user, "", ttl)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).SendString("token error")
 	}

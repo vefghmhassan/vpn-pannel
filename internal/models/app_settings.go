@@ -2,6 +2,8 @@ package models
 
 import "time"
 
+const DefaultSupportTitle = "do you need support if not connect pls send message to support "
+
 // AppSettings stores configurable application flags editable from the admin UI.
 // This is a singleton table; we always use the record with ID=1.
 type AppSettings struct {
@@ -39,6 +41,13 @@ type AppSettings struct {
 	PrivacyURL string `gorm:"size:255" json:"privacyUrl"`
 	// Timeout (seconds) for considering a connection as established
 	ConnectedTimeoutSeconds int `gorm:"not null;default:15" json:"connectedTimeout"`
+
+	// Pointers let GORM distinguish an explicit false or empty title from a default on insert.
+	SmartSelector *bool   `gorm:"not null;default:true" json:"smart_selector"`
+	BeforePing    *bool   `gorm:"not null;default:true" json:"before_ping"`
+	SupportURL    string  `gorm:"type:text;not null;default:''" json:"support_url"`
+	SupportTitle  *string `gorm:"type:text;not null;default:'do you need support if not connect pls send message to support '" json:"support_title"`
+
 	// Number of configs to return per splash/conf request (per ads/no-ads)
 	SplashConfCount int `gorm:"not null;default:4" json:"splashConfCount"`
 	// Spread the non-ads configs returned by /api/v1/splash/conf across distinct

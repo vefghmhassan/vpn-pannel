@@ -55,6 +55,7 @@ func RegisterRoutes(app *fiber.App) {
 	admin.Post("/app/new", handlers.AppCreate)
 	// Settings
 	admin.Get("/settings", handlers.SettingsPage)
+	admin.Post("/settings/credentials", handlers.SettingsCredentialsUpdate)
 	app.Get("/", handlers.HomePage)
 	admin.Post("/settings", handlers.SettingsUpdate)
 	admin.Post("/settings/delete", handlers.SettingsDelete)

@@ -1,24 +1,47 @@
 package handlers
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/mail"
 	"strconv"
-	"vpnpannel/internal/database"
-	"vpnpannel/internal/models"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
+
+	"vpnpannel/internal/config"
+	"vpnpannel/internal/database"
+	"vpnpannel/internal/models"
 )
 
 func SettingsPage(c *fiber.Ctx) error {
+	return renderSettings(c, "")
+}
+
+func renderSettings(c *fiber.Ctx, credentialsError string) error {
 	var s models.AppSettings
 	if err := database.DB.First(&s, 1).Error; err != nil {
 		// ensure singleton exists
 		s = models.AppSettings{ID: 1, CurrentVersion: "1.0.0"}
 		_ = database.DB.FirstOrCreate(&s, models.AppSettings{ID: 1}).Error
 	}
+	account := settingsSuperAdmin(c)
+	if account != nil {
+		c.Set(fiber.HeaderCacheControl, "no-store")
+	}
 	return c.Render("settings/index", fiber.Map{
-		"title":          "تنظیمات برنامه",
-		"s":              s,
-		"backupSections": BackupSections,
+		"credentialsAccount": account,
+		"credentialsCSRF":    settingsCredentialsCSRF(c),
+		"credentialsError":   credentialsError,
+		"title":              "تنظیمات برنامه",
+		"s":                  s,
+		"smartSelector":      s.SmartSelector == nil || *s.SmartSelector,
+		"beforePing":         s.BeforePing == nil || *s.BeforePing,
+		"backupSections":     BackupSections,
 	})
 }
 
@@ -39,6 +62,15 @@ func SettingsUpdate(c *fiber.Ctx) error {
 	s.WheelEnabled = c.FormValue("wheel_enabled") != ""
 	s.SplashDiverseServers = c.FormValue("splash_diverse_servers") != ""
 	s.AdsMultiConfigEnabled = c.FormValue("ads_multi_config_enabled") != ""
+	if c.FormValue("connection_settings_present") != "" {
+		smartSelector := c.FormValue("smart_selector") != ""
+		beforePing := c.FormValue("before_ping") != ""
+		supportTitle := c.FormValue("support_title")
+		s.SmartSelector = &smartSelector
+		s.BeforePing = &beforePing
+		s.SupportURL = strings.TrimSpace(c.FormValue("support_url"))
+		s.SupportTitle = &supportTitle
+	}
 	if v := c.FormValue("current_version"); v != "" {
 		s.CurrentVersion = v
 	}
@@ -122,4 +154,89 @@ func SettingsDelete(c *fiber.Ctx) error {
 		return fiber.ErrInternalServerError
 	}
 	return c.Redirect("/admin/settings")
+}
+
+func settingsSuperAdmin(c *fiber.Ctx) *models.User {
+	user, _ := c.Locals("user").(*models.User)
+	if user == nil || !user.IsActive || user.Role != models.RoleSuperAdmin {
+		return nil
+	}
+	return user
+}
+
+// Bind the credential form token to the authenticated session and this action.
+func settingsCredentialsCSRF(c *fiber.Ctx) string {
+	session, _ := c.Locals("adminSessionToken").(string)
+	if session == "" {
+		return ""
+	}
+	mac := hmac.New(sha256.New, []byte(config.Current.JWTSecret))
+	mac.Write([]byte("settings-credentials:"))
+	mac.Write([]byte(session))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func SettingsCredentialsUpdate(c *fiber.Ctx) error {
+	account := settingsSuperAdmin(c)
+	csrfToken := settingsCredentialsCSRF(c)
+	if account == nil || csrfToken == "" || !hmac.Equal([]byte(csrfToken), []byte(c.FormValue("csrf_token"))) {
+		return fiber.ErrForbidden
+	}
+	var form struct {
+		Email                string `form:"email"`
+		CurrentPassword      string `form:"current_password"`
+		NewPassword          string `form:"new_password"`
+		PasswordConfirmation string `form:"password_confirmation"`
+	}
+	if err := c.BodyParser(&form); err != nil {
+		return fiber.ErrBadRequest
+	}
+	if !account.CheckPassword(form.CurrentPassword) {
+		return renderSettings(c.Status(fiber.StatusBadRequest), "رمز فعلی درست نیست.")
+	}
+
+	email := strings.TrimSpace(form.Email)
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || utf8.RuneCountInString(email) > 120 {
+		return renderSettings(c.Status(fiber.StatusBadRequest), "یک ایمیل معتبر وارد کنید.")
+	}
+	if form.NewPassword != form.PasswordConfirmation {
+		return renderSettings(c.Status(fiber.StatusBadRequest), "تکرار رمز جدید با رمز جدید یکسان نیست.")
+	}
+	if email == account.Email && form.NewPassword == "" {
+		return renderSettings(c.Status(fiber.StatusBadRequest), "ایمیل یا رمز عبور جدید را وارد کنید.")
+	}
+
+	updates := map[string]any{
+		"email":               email,
+		"credentials_version": gorm.Expr("credentials_version + 1"),
+	}
+	if form.NewPassword != "" {
+		if utf8.RuneCountInString(form.NewPassword) < 8 || len(form.NewPassword) > 72 ||
+			strings.TrimSpace(form.NewPassword) == "" {
+			return renderSettings(c.Status(fiber.StatusBadRequest), "رمز جدید باید دست‌کم ۸ نویسه و حداکثر ۷۲ بایت باشد.")
+		}
+		if form.NewPassword == form.CurrentPassword {
+			return renderSettings(c.Status(fiber.StatusBadRequest), "رمز جدید باید با رمز فعلی فرق داشته باشد.")
+		}
+		updated := *account
+		if err := updated.SetPassword(form.NewPassword); err != nil {
+			return fiber.ErrInternalServerError
+		}
+		updates["password_hash"] = updated.PasswordHash
+	}
+
+	result := database.DB.Model(&models.User{}).
+		Where("id = ? AND credentials_version = ? AND is_active = ? AND role = ?", account.ID, account.CredentialsVersion, true, models.RoleSuperAdmin).
+		Updates(updates)
+	if errors.Is(result.Error, gorm.ErrDuplicatedKey) {
+		return renderSettings(c.Status(fiber.StatusConflict), "این ایمیل قبلاً استفاده شده است.")
+	}
+	if result.Error != nil {
+		return fiber.ErrInternalServerError
+	}
+	if result.RowsAffected != 1 {
+		return fiber.ErrConflict
+	}
+	return Logout(c)
 }

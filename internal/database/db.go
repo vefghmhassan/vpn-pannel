@@ -17,7 +17,7 @@ func Connect(dsn string) error {
 	if dsn == "" {
 		return errors.New("empty DSN")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
 	if err != nil {
 		return err
 	}

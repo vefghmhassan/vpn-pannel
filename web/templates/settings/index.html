@@ -2,7 +2,40 @@
   <h1 class="text-2xl font-bold">تنظیمات برنامه</h1>
 </div>
 
+{{ if .credentialsAccount }}
+<section class="bg-base-100 rounded-box shadow p-4 mb-4" aria-labelledby="admin-credentials-title">
+  <h2 id="admin-credentials-title" class="text-xl font-bold mb-3">اطلاعات ورود مدیر کل</h2>
+  {{ if .credentialsError }}
+  <div class="alert alert-error mb-3" role="alert">{{ .credentialsError }}</div>
+  {{ end }}
+  <form method="post" action="/admin/settings/credentials" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ .credentialsCSRF }}" />
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <label class="form-control">
+        <span class="label-text mb-2">ایمیل ورود</span>
+        <input class="input input-bordered" type="email" name="email" dir="ltr" autocomplete="username" value="{{ .credentialsAccount.Email }}" maxlength="120" required />
+      </label>
+      <label class="form-control">
+        <span class="label-text mb-2">رمز فعلی</span>
+        <input class="input input-bordered" type="password" name="current_password" autocomplete="current-password" required />
+      </label>
+      <label class="form-control">
+        <span class="label-text mb-2">رمز جدید (اختیاری)</span>
+        <input class="input input-bordered" type="password" name="new_password" autocomplete="new-password" />
+      </label>
+      <label class="form-control">
+        <span class="label-text mb-2">تکرار رمز جدید</span>
+        <input class="input input-bordered" type="password" name="password_confirmation" autocomplete="new-password" />
+      </label>
+    </div>
+    <p class="text-sm opacity-70">پس از ذخیره، با اطلاعات جدید دوباره وارد شوید.</p>
+    <button class="btn btn-primary" type="submit">ذخیره اطلاعات ورود</button>
+  </form>
+</section>
+{{ end }}
+
 <form method="post" action="/admin/settings" class="space-y-6" id="settings-form">
+  <input type="hidden" name="connection_settings_present" value="1" />
   <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
     <label class="form-control cursor-pointer">
       <div class="label">
@@ -97,6 +130,22 @@
     <label class="form-control">
       <div class="label"><span class="label-text">Connected Timeout (sec)</span></div>
       <input class="input input-bordered" name="connected_timeout" value="{{ .s.ConnectedTimeoutSeconds }}" />
+    </label>
+    <label class="form-control cursor-pointer">
+      <div class="label"><span class="label-text">انتخاب هوشمند سرور</span></div>
+      <input type="checkbox" name="smart_selector" class="toggle toggle-primary js-setting-toggle" {{ if .smartSelector }}checked{{ end }} />
+    </label>
+    <label class="form-control cursor-pointer">
+      <div class="label"><span class="label-text">پینگ قبل از اتصال</span></div>
+      <input type="checkbox" name="before_ping" class="toggle toggle-primary js-setting-toggle" {{ if .beforePing }}checked{{ end }} />
+    </label>
+    <label class="form-control">
+      <div class="label"><span class="label-text">لینک پشتیبانی</span></div>
+      <input class="input input-bordered" name="support_url" dir="ltr" value="{{ .s.SupportURL }}" />
+    </label>
+    <label class="form-control">
+      <div class="label"><span class="label-text">عنوان پشتیبانی</span></div>
+      <input class="input input-bordered" name="support_title" dir="auto" value="{{ .s.SupportTitle }}" />
     </label>
     <label class="form-control">
       <div class="label"><span class="label-text">تعداد کانفیگ برای Splash Conf</span></div>

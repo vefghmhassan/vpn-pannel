@@ -2,8 +2,11 @@ package models
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -22,6 +25,8 @@ type User struct {
 	Email        string `gorm:"uniqueIndex;size:120;not null"`
 	PasswordHash string `gorm:"size:128;not null"`
 	Role         string `gorm:"size:32;index;not null"`
+	// Incremented when login details change to invalidate previously issued tokens.
+	CredentialsVersion uint `gorm:"not null;default:0" json:"-"`
 	// No GORM default: IsActive's zero value (false) must persist (deactivating
 	// a user) — a `default:true` tag would make GORM skip false on save and let
 	// the DB substitute true instead.
@@ -41,16 +46,22 @@ type User struct {
 	RewardedReferralCount int `gorm:"not null;default:0"`
 }
 
-// WARNING: For demo simplicity we use SHA256 hash. In production use bcrypt/argon2.
 func (u *User) SetPassword(plain string) error {
-	h := sha256.Sum256([]byte(plain))
-	u.PasswordHash = hex.EncodeToString(h[:])
+	hash, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	u.PasswordHash = string(hash)
 	return nil
 }
 
 func (u *User) CheckPassword(plain string) bool {
+	if len(u.PasswordHash) != sha256.Size*2 {
+		return len(plain) <= 72 && bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(plain)) == nil
+	}
+	// Existing accounts and backups may still carry the original SHA-256 hash.
 	h := sha256.Sum256([]byte(plain))
-	return u.PasswordHash == hex.EncodeToString(h[:])
+	return subtle.ConstantTimeCompare([]byte(u.PasswordHash), []byte(hex.EncodeToString(h[:]))) == 1
 }
 
 type MobileDevice struct {

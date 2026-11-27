@@ -137,6 +137,12 @@ type AppSettingsBackup struct {
 	AppTimer              int    `json:"app_timer"`
 	Domain                string `json:"domain"`
 
+	// An omitted key in an older backup preserves the current setting.
+	SmartSelector *bool   `json:"smart_selector"`
+	BeforePing    *bool   `json:"before_ping"`
+	SupportURL    *string `json:"support_url"`
+	SupportTitle  *string `json:"support_title"`
+
 	// The whole referral block, which earlier backups did not carry at all. Every
 	// field with a non-zero meaning is a pointer for the same reason as
 	// SplashDiverseServers: importing a backup taken before these existed must
@@ -218,6 +224,10 @@ func SettingsExport(c *fiber.Ctx) error {
 			AdsApplicationID:        s.AdsApplicationID,
 			PrivacyURL:              s.PrivacyURL,
 			ConnectedTimeoutSeconds: s.ConnectedTimeoutSeconds,
+			SmartSelector:           s.SmartSelector,
+			BeforePing:              s.BeforePing,
+			SupportURL:              &s.SupportURL,
+			SupportTitle:            s.SupportTitle,
 			SplashConfCount:         s.SplashConfCount,
 			SplashDiverseServers:    &s.SplashDiverseServers,
 			AdsMultiConfigEnabled:   &s.AdsMultiConfigEnabled,
@@ -432,6 +442,18 @@ func applyAppSettings(dst *models.AppSettings, in AppSettingsBackup) {
 	dst.AdsApplicationID = in.AdsApplicationID
 	dst.PrivacyURL = in.PrivacyURL
 	dst.ConnectedTimeoutSeconds = in.ConnectedTimeoutSeconds
+	if in.SmartSelector != nil {
+		dst.SmartSelector = in.SmartSelector
+	}
+	if in.BeforePing != nil {
+		dst.BeforePing = in.BeforePing
+	}
+	if in.SupportURL != nil {
+		dst.SupportURL = *in.SupportURL
+	}
+	if in.SupportTitle != nil {
+		dst.SupportTitle = in.SupportTitle
+	}
 	dst.SplashConfCount = in.SplashConfCount
 	// Only applied when the key is present, so importing a backup taken before
 	// this setting existed leaves it alone instead of silently turning it off.

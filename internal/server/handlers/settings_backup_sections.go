@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"vpnpannel/internal/models"
 )
@@ -348,7 +349,7 @@ func upsertUsers(tx *gorm.DB, items []UserBackup) error {
 			return validationError{msg: "user email required"}
 		}
 		var user models.User
-		err := tx.Where("email = ?", in.Email).First(&user).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("email = ?", in.Email).First(&user).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}

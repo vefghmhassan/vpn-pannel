@@ -59,7 +59,7 @@ func TestAuthRequired_ExpiredToken_RedirectsToLogin(t *testing.T) {
 	testutil.SetupDB(t)
 	app := newProtectedApp("SUPER_ADMIN")
 
-	token, err := services.GenerateUserToken(1, models.RoleSuperAdmin, "", -1*time.Hour)
+	token, err := services.GenerateUserToken(&models.User{ID: 1, Role: models.RoleSuperAdmin}, "", -1*time.Hour)
 	if err != nil {
 		t.Fatalf("failed to mint an expired token: %v", err)
 	}
